@@ -1,56 +1,322 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
-<meta charset="UTF-8">
-<title>Mini Task Manager</title>
-<style>
-body { font-family: Arial; margin: 40px; }
-.completed { text-decoration: line-through; color: gray; }
-button { margin-left: 5px; }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mini Task Manager</title>
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>Mini Task Manager</h1>
-<input id="new-task" placeholder="New task">
-<button onclick="addTask()">Add</button>
-<ul id="task-list"></ul>
+    <div class="container">
+        <h1>Небольшой Задачник</h1>
+        
+        <div class="input-group">
+            <input id="new-task" placeholder="Что нужно сделать?" autofocus>
+            
+            <div class="deadline-wrapper">
+                <select id="deadline-preset" class="deadline-select">
+                    <option value="">Без срока</option>
+                    <option value="today">Сегодня</option>
+                    <option value="week">До конца недели</option>
+                    <option value="month">До конца месяца</option>
+                    <option value="custom">Выбрать дату...</option>
+                </select>
+                <input type="date" id="custom-deadline" class="deadline-date">
+            </div>
 
-<script>
-async function fetchTasks() {
-    const res = await fetch('/tasks');
-    const tasks = await res.json();
-    const list = document.getElementById('task-list');
-    list.innerHTML = '';
-    tasks.forEach(task => {
-        const li = document.createElement('li');
-        li.textContent = task.title;
-        if(task.completed) li.classList.add('completed');
-        li.onclick = async () => { await toggleTask(task.id); fetchTasks(); };
-        const del = document.createElement('button');
-        del.textContent = 'Delete';
-        del.onclick = async (e) => { e.stopPropagation(); await deleteTask(task.id); fetchTasks(); };
-        li.appendChild(del);
-        list.appendChild(li);
-    });
-}
+            <select id="task-priority">
+                <option value="high">Высокий</option>
+                <option value="medium" selected>Средний</option>
+                <option value="low">Низкий</option>
+            </select>
+            <button onclick="addTask()">Добавить</button>
+        </div>
 
-async function addTask() {
-    const input = document.getElementById('new-task');
-    if(!input.value.trim()) return;
-    await fetch('/tasks', { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({title: input.value}) });
-    input.value = '';
-    fetchTasks();
-}
+        <div class="sort-controls">
+            <span>Сортировать по:</span>
+            <div class="sort-buttons">
+                <button onclick="sortTasks('priority')" class="sort-btn" id="sort-priority">Приоритету ↓</button>
+                <button onclick="sortTasks('date')" class="sort-btn" id="sort-date">Дате создания</button>
+                <button onclick="sortTasks('deadline')" class="sort-btn" id="sort-deadline">Сроку</button>
+            </div>
+        </div>
 
-async function toggleTask(id) {
-    await fetch(`/tasks/${id}`, { method: 'PUT' });
-}
+        <ul id="task-list"></ul>
+    </div>
 
-async function deleteTask(id) {
-    await fetch(`/tasks/${id}`, { method: 'DELETE' });
-}
+    <script>
+        let tasks = JSON.parse(localStorage.getItem('tasks')) || [];
+        let currentSort = {
+            by: 'priority',
+            order: 'desc'
+        };
 
-fetchTasks();
-</script>
+        const priorityWeight = {
+            'high': 3,
+            'medium': 2,
+            'low': 1
+        };
+
+        function saveTasks() {
+            localStorage.setItem('tasks', JSON.stringify(tasks));
+        }
+
+        function getDeadlineFromPreset(preset) {
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            
+            switch(preset) {
+                case 'today': {
+                    const tomorrow = new Date(today);
+                    tomorrow.setDate(today.getDate() + 1);
+                    return tomorrow.toISOString().split('T')[0];
+                }
+                case 'week': {
+                    const endOfWeek = new Date(today);
+                    const dayOfWeek = today.getDay();
+                    const daysUntilEndOfWeek = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
+                    endOfWeek.setDate(today.getDate() + daysUntilEndOfWeek);
+                    return endOfWeek.toISOString().split('T')[0];
+                }
+                case 'month': {
+                    const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+                    return endOfMonth.toISOString().split('T')[0];
+                }
+                default:
+                    return null;
+            }
+        }
+
+        function getDeadlineStatus(deadline) {
+            if (!deadline) return null;
+            
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const deadlineDate = new Date(deadline);
+            deadlineDate.setHours(0, 0, 0, 0);
+            
+            const diffDays = Math.ceil((deadlineDate - today) / (1000 * 60 * 60 * 24));
+            
+            if (diffDays < 0) return 'expired';
+            if (diffDays === 0) return 'urgent';
+            if (diffDays <= 2) return 'warning';
+            return 'normal';
+        }
+
+        function formatDeadline(deadline) {
+            if (!deadline) return '';
+            const date = new Date(deadline);
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const tomorrow = new Date(today);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            
+            if (date.toDateString() === today.toDateString()) return 'Сегодня';
+            if (date.toDateString() === tomorrow.toDateString()) return 'Завтра';
+            return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+        }
+
+        function sortTasks(by) {
+            if (currentSort.by === by) {
+                currentSort.order = currentSort.order === 'asc' ? 'desc' : 'asc';
+            } else {
+                currentSort.by = by;
+                currentSort.order = by === 'priority' ? 'desc' : 'asc';
+            }
+            
+            updateSortButtons();
+            fetchTasks();
+        }
+
+        function updateSortButtons() {
+            const buttons = {
+                priority: document.getElementById('sort-priority'),
+                date: document.getElementById('sort-date'),
+                deadline: document.getElementById('sort-deadline')
+            };
+            
+            Object.values(buttons).forEach(btn => {
+                btn.classList.remove('active');
+                btn.textContent = btn.textContent.replace(' ↑', '').replace(' ↓', '');
+            });
+            
+            const activeBtn = buttons[currentSort.by];
+            activeBtn.classList.add('active');
+            activeBtn.textContent += currentSort.order === 'asc' ? ' ↑' : ' ↓';
+        }
+
+        function getSortedTasks() {
+            return [...tasks].sort((a, b) => {
+                switch (currentSort.by) {
+                    case 'priority':
+                        return currentSort.order === 'asc' 
+                            ? priorityWeight[a.priority] - priorityWeight[b.priority]
+                            : priorityWeight[b.priority] - priorityWeight[a.priority];
+                    case 'date':
+                        return currentSort.order === 'asc'
+                            ? new Date(a.createdAt) - new Date(b.createdAt)
+                            : new Date(b.createdAt) - new Date(a.createdAt);
+                    case 'deadline':
+                        const dateA = a.deadline ? new Date(a.deadline) : new Date(9999, 11, 31);
+                        const dateB = b.deadline ? new Date(b.deadline) : new Date(9999, 11, 31);
+                        return currentSort.order === 'asc' ? dateA - dateB : dateB - dateA;
+                    default:
+                        return 0;
+                }
+            });
+        }
+
+        function fetchTasks() {
+            const list = document.getElementById('task-list');
+            const sortedTasks = getSortedTasks();
+            
+            if (sortedTasks.length === 0) {
+                list.innerHTML = '<div class="empty-state">✨ Здесь пока нет задач. Создайте первую!</div>';
+                return;
+            }
+            
+            list.innerHTML = '';
+            sortedTasks.forEach((task) => {
+                const originalIndex = tasks.findIndex(t => t.id === task.id);
+                
+                const li = document.createElement('li');
+                if (task.completed) li.classList.add('completed');
+                
+                const titleWrapper = document.createElement('div');
+                titleWrapper.className = 'title-wrapper';
+                
+                const titleSpan = document.createElement('span');
+                titleSpan.className = 'task-title';
+                titleSpan.textContent = task.title;
+                titleSpan.title = task.title;
+                
+                if (task.title.length > 30) {
+                    const expandBtn = document.createElement('button');
+                    expandBtn.className = 'expand-btn';
+                    expandBtn.textContent = '▼';
+                    
+                    expandBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        titleSpan.classList.toggle('expanded');
+                        expandBtn.textContent = titleSpan.classList.contains('expanded') ? '▲' : '▼';
+                    };
+                    
+                    titleWrapper.appendChild(titleSpan);
+                    titleWrapper.appendChild(expandBtn);
+                } else {
+                    titleWrapper.appendChild(titleSpan);
+                }
+                
+                titleSpan.onclick = () => toggleTask(originalIndex);
+                
+                const deadlineSpan = document.createElement('span');
+                deadlineSpan.className = 'task-deadline';
+                
+                if (task.completed) {
+                    deadlineSpan.textContent = 'Выполнено';
+                } else if (task.deadline) {
+                    deadlineSpan.classList.add(getDeadlineStatus(task.deadline));
+                    deadlineSpan.textContent = formatDeadline(task.deadline);
+                } else {
+                    deadlineSpan.textContent = 'Без срока';
+                }
+                
+                const prioritySelect = document.createElement('select');
+                prioritySelect.className = 'task-priority-select';
+                prioritySelect.innerHTML = `
+                    <option value="high" ${task.priority === 'high' ? 'selected' : ''}>Высокий</option>
+                    <option value="medium" ${task.priority === 'medium' ? 'selected' : ''}>Средний</option>
+                    <option value="low" ${task.priority === 'low' ? 'selected' : ''}>Низкий</option>
+                `;
+                prioritySelect.onchange = (e) => {
+                    e.stopPropagation();
+                    updateTaskPriority(originalIndex, e.target.value);
+                };
+                
+                const del = document.createElement('button');
+                del.textContent = 'Удалить';
+                del.onclick = (e) => { 
+                    e.stopPropagation(); 
+                    deleteTask(originalIndex); 
+                };
+                
+                li.appendChild(titleWrapper);
+                li.appendChild(deadlineSpan);
+                li.appendChild(prioritySelect);
+                li.appendChild(del);
+                list.appendChild(li);
+            });
+        }
+
+        function addTask() {
+            const input = document.getElementById('new-task');
+            const presetSelect = document.getElementById('deadline-preset');
+            const customInput = document.getElementById('custom-deadline');
+            const priority = document.getElementById('task-priority').value;
+            const title = input.value.trim();
+            
+            if(!title) return;
+            
+            let deadline = null;
+            
+            if (presetSelect.value === 'custom') {
+                deadline = customInput.value || null;
+            } else if (presetSelect.value) {
+                deadline = getDeadlineFromPreset(presetSelect.value);
+            }
+            
+            tasks.push({
+                id: Date.now(),
+                title: title,
+                priority: priority,
+                deadline: deadline,
+                completed: false,
+                createdAt: new Date().toISOString()
+            });
+            
+            saveTasks();
+            input.value = '';
+            presetSelect.value = '';
+            customInput.value = '';
+            customInput.classList.remove('show');
+            input.focus();
+            fetchTasks();
+        }
+
+        function updateTaskPriority(index, newPriority) {
+            tasks[index].priority = newPriority;
+            saveTasks();
+            fetchTasks();
+        }
+
+        function toggleTask(index) {
+            tasks[index].completed = !tasks[index].completed;
+            saveTasks();
+            fetchTasks();
+        }
+
+        function deleteTask(index) {
+            tasks.splice(index, 1);
+            saveTasks();
+            fetchTasks();
+        }
+
+        document.getElementById('deadline-preset').addEventListener('change', function(e) {
+            const customInput = document.getElementById('custom-deadline');
+            if (e.target.value === 'custom') {
+                customInput.classList.add('show');
+            } else {
+                customInput.classList.remove('show');
+                customInput.value = '';
+            }
+        });
+
+        document.getElementById('new-task').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') addTask();
+        });
+
+        updateSortButtons();
+        fetchTasks();
+    </script>
 </body>
 </html>
