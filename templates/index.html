@@ -4,15 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mini Task Manager</title>
+    <!-- подключаем стили из папки static -->
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
     <div class="container">
         <h1>Небольшой Задачник</h1>
         
+        <!-- блок ввода новой задачи -->
         <div class="input-group">
             <input id="new-task" placeholder="Что нужно сделать?" autofocus>
             
+            <!-- выбор срока: либо стандартный, либо кастомная дата -->
             <div class="deadline-wrapper">
                 <select id="deadline-preset" class="deadline-select">
                     <option value="">Без срока</option>
@@ -21,9 +24,11 @@
                     <option value="month">До конца месяца</option>
                     <option value="custom">Выбрать дату...</option>
                 </select>
+                <!-- поле для точной даты, показывается только если выбрано custom -->
                 <input type="date" id="custom-deadline" class="deadline-date">
             </div>
 
+            <!-- приоритет задачи -->
             <select id="task-priority">
                 <option value="high">Высокий</option>
                 <option value="medium" selected>Средний</option>
@@ -32,6 +37,7 @@
             <button onclick="addTask()">Добавить</button>
         </div>
 
+        <!-- панель сортировки: клик по кнопке меняет порядок -->
         <div class="sort-controls">
             <span>Сортировать по:</span>
             <div class="sort-buttons">
@@ -41,44 +47,51 @@
             </div>
         </div>
 
+        <!-- сюда js будет рендерить задачи -->
         <ul id="task-list"></ul>
     </div>
 
     <script>
+        // всё храним в памяти и в localStorage, чтобы после перезагрузки задачи не пропали
         let tasks = JSON.parse(localStorage.getItem('tasks')) || [];
         let currentSort = {
-            by: 'priority',
-            order: 'desc'
+            by: 'priority',   // по умолчанию сортируем по приоритету
+            order: 'desc'     // от высокого к низкому
         };
 
+        // для сравнения приоритетов переводим текст в число
         const priorityWeight = {
             'high': 3,
             'medium': 2,
             'low': 1
         };
 
+        // сохраняем текущее состояние задач
         function saveTasks() {
             localStorage.setItem('tasks', JSON.stringify(tasks));
         }
 
+        // преобразует выбранный пресет в конкретную дату
         function getDeadlineFromPreset(preset) {
             const today = new Date();
-            today.setHours(0, 0, 0, 0);
+            today.setHours(0, 0, 0, 0);  // обнуляем время
             
             switch(preset) {
                 case 'today': {
                     const tomorrow = new Date(today);
-                    tomorrow.setDate(today.getDate() + 1);
+                    tomorrow.setDate(today.getDate() + 1);  // делаем сегодня = завтра, чтобы задача не была сразу просрочена
                     return tomorrow.toISOString().split('T')[0];
                 }
                 case 'week': {
                     const endOfWeek = new Date(today);
                     const dayOfWeek = today.getDay();
+                    // сколько дней до воскресенья
                     const daysUntilEndOfWeek = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
                     endOfWeek.setDate(today.getDate() + daysUntilEndOfWeek);
                     return endOfWeek.toISOString().split('T')[0];
                 }
                 case 'month': {
+                    // последний день текущего месяца: берём 0-й день следующего месяца
                     const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
                     return endOfMonth.toISOString().split('T')[0];
                 }
@@ -87,6 +100,7 @@
             }
         }
 
+        // определяем статус срочности для покраски блока со сроком
         function getDeadlineStatus(deadline) {
             if (!deadline) return null;
             
@@ -97,12 +111,13 @@
             
             const diffDays = Math.ceil((deadlineDate - today) / (1000 * 60 * 60 * 24));
             
-            if (diffDays < 0) return 'expired';
-            if (diffDays === 0) return 'urgent';
-            if (diffDays <= 2) return 'warning';
+            if (diffDays < 0) return 'expired';   // просрочено
+            if (diffDays === 0) return 'urgent';   // сегодня
+            if (diffDays <= 2) return 'warning';   // 1–2 дня
             return 'normal';
         }
 
+        // читаемый формат даты: "Сегодня", "Завтра" или "15 мар"
         function formatDeadline(deadline) {
             if (!deadline) return '';
             const date = new Date(deadline);
@@ -116,18 +131,22 @@
             return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
         }
 
+        // меняем настройки сортировки и перерисовываем список
         function sortTasks(by) {
             if (currentSort.by === by) {
+                // если нажали на ту же кнопку — инвертируем порядок
                 currentSort.order = currentSort.order === 'asc' ? 'desc' : 'asc';
             } else {
                 currentSort.by = by;
+                // по умолчанию для приоритета — убывание, для остальных — возрастание
                 currentSort.order = by === 'priority' ? 'desc' : 'asc';
             }
             
-            updateSortButtons();
-            fetchTasks();
+            updateSortButtons();  // обновляем стрелочки на кнопках
+            fetchTasks();        // рендерим с новым порядком
         }
 
+        // добавляет или убирает класс active и рисует стрелочки
         function updateSortButtons() {
             const buttons = {
                 priority: document.getElementById('sort-priority'),
@@ -145,6 +164,7 @@
             activeBtn.textContent += currentSort.order === 'asc' ? ' ↑' : ' ↓';
         }
 
+        // возвращает отсортированную копию tasks (исходный массив не меняем)
         function getSortedTasks() {
             return [...tasks].sort((a, b) => {
                 switch (currentSort.by) {
@@ -157,6 +177,7 @@
                             ? new Date(a.createdAt) - new Date(b.createdAt)
                             : new Date(b.createdAt) - new Date(a.createdAt);
                     case 'deadline':
+                        // задачи без срока улетают в конец (подставляем огромную дату)
                         const dateA = a.deadline ? new Date(a.deadline) : new Date(9999, 11, 31);
                         const dateB = b.deadline ? new Date(b.deadline) : new Date(9999, 11, 31);
                         return currentSort.order === 'asc' ? dateA - dateB : dateB - dateA;
@@ -166,6 +187,7 @@
             });
         }
 
+        // отрисовка всех задач на экране
         function fetchTasks() {
             const list = document.getElementById('task-list');
             const sortedTasks = getSortedTasks();
@@ -177,19 +199,22 @@
             
             list.innerHTML = '';
             sortedTasks.forEach((task) => {
+                // ищем реальную позицию задачи в исходном массиве (нужно для обновления/удаления)
                 const originalIndex = tasks.findIndex(t => t.id === task.id);
                 
                 const li = document.createElement('li');
                 if (task.completed) li.classList.add('completed');
                 
+                // обёртка для заголовка + кнопки "развернуть", если текст длинный
                 const titleWrapper = document.createElement('div');
                 titleWrapper.className = 'title-wrapper';
                 
                 const titleSpan = document.createElement('span');
                 titleSpan.className = 'task-title';
                 titleSpan.textContent = task.title;
-                titleSpan.title = task.title;
+                titleSpan.title = task.title;  // всплывающая подсказка
                 
+                // для длинных задач добавляем кнопку, которая раскрывает/схлопывает текст
                 if (task.title.length > 30) {
                     const expandBtn = document.createElement('button');
                     expandBtn.className = 'expand-btn';
@@ -207,8 +232,10 @@
                     titleWrapper.appendChild(titleSpan);
                 }
                 
+                // клик по заголовку - переключить статус выполнения
                 titleSpan.onclick = () => toggleTask(originalIndex);
                 
+                // блок с датой срока
                 const deadlineSpan = document.createElement('span');
                 deadlineSpan.className = 'task-deadline';
                 
@@ -221,6 +248,7 @@
                     deadlineSpan.textContent = 'Без срока';
                 }
                 
+                // выпадающий список для изменения приоритета прямо в карточке
                 const prioritySelect = document.createElement('select');
                 prioritySelect.className = 'task-priority-select';
                 prioritySelect.innerHTML = `
@@ -233,6 +261,7 @@
                     updateTaskPriority(originalIndex, e.target.value);
                 };
                 
+                // кнопка удаления задачи
                 const del = document.createElement('button');
                 del.textContent = 'Удалить';
                 del.onclick = (e) => { 
@@ -248,6 +277,7 @@
             });
         }
 
+        // создание новой задачи из данных формы
         function addTask() {
             const input = document.getElementById('new-task');
             const presetSelect = document.getElementById('deadline-preset');
@@ -258,7 +288,6 @@
             if(!title) return;
             
             let deadline = null;
-            
             if (presetSelect.value === 'custom') {
                 deadline = customInput.value || null;
             } else if (presetSelect.value) {
@@ -266,7 +295,7 @@
             }
             
             tasks.push({
-                id: Date.now(),
+                id: Date.now(),                     // идентификатор
                 title: title,
                 priority: priority,
                 deadline: deadline,
@@ -275,32 +304,37 @@
             });
             
             saveTasks();
+            // очищаем форму
             input.value = '';
             presetSelect.value = '';
             customInput.value = '';
             customInput.classList.remove('show');
             input.focus();
-            fetchTasks();
+            fetchTasks();  // обновляем экран
         }
 
+        // изменение приоритета у существующей задачи
         function updateTaskPriority(index, newPriority) {
             tasks[index].priority = newPriority;
             saveTasks();
             fetchTasks();
         }
 
+        // отметить как выполненное / невыполненное
         function toggleTask(index) {
             tasks[index].completed = !tasks[index].completed;
             saveTasks();
             fetchTasks();
         }
 
+        // удалить задачу
         function deleteTask(index) {
             tasks.splice(index, 1);
             saveTasks();
             fetchTasks();
         }
 
+        // показываем поле точной даты, когда выбрали "Выбрать дату"
         document.getElementById('deadline-preset').addEventListener('change', function(e) {
             const customInput = document.getElementById('custom-deadline');
             if (e.target.value === 'custom') {
@@ -311,10 +345,12 @@
             }
         });
 
+        // Enter в поле ввода добавляет задачу
         document.getElementById('new-task').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') addTask();
         });
 
+        // начальная загрузка: устанавливаем вид кнопок сортировки и рисуем список
         updateSortButtons();
         fetchTasks();
     </script>
